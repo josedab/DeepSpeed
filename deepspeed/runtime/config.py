@@ -63,7 +63,7 @@ from .tensor_parallel import get_tensor_parallel_config
 from .data_pipeline.config import get_data_efficiency_enabled, get_data_efficiency_config, get_curriculum_enabled_legacy, get_curriculum_params_legacy
 from .data_pipeline.constants import *
 
-from ..utils.config import get_timers_config
+from ..utils.config import get_timers_config, get_structured_logging_config
 
 TENSOR_CORE_ALIGN_SIZE = 8
 
@@ -777,6 +777,7 @@ class DeepSpeedConfig(object):
 
         self.comms_config = DeepSpeedCommsConfig(param_dict)
         self.monitor_config = get_monitor_config(param_dict)
+        self.structured_logging_config = get_structured_logging_config(param_dict)
 
         self.gradient_clipping = get_gradient_clipping(param_dict)
         self.float16_config = get_float16_config(param_dict)

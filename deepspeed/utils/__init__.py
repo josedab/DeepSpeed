@@ -4,6 +4,14 @@
 # DeepSpeed Team
 
 from .logging import logger, log_dist, log_dist_once, set_log_level_from_string
+from .structured_logging import (
+    StructuredLogger,
+    StructuredLoggerAdapter,
+    create_structured_logger,
+    log_structured,
+    get_global_structured_logger,
+    set_global_structured_logger,
+)
 from .comms_logging import get_caller_func
 #from .distributed import init_distributed
 from .init_on_device import OnDevice

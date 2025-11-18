@@ -76,6 +76,7 @@ from deepspeed.runtime.sparse_tensor import SparseTensor
 from deepspeed.runtime import lr_schedules
 from deepspeed.utils import groups
 from deepspeed.utils import logger, log_dist, log_dist_once, instrument_w_nvtx
+from deepspeed.utils.structured_logging import StructuredLogger, create_structured_logger
 from deepspeed.utils.z3_leaf_module import apply_zero_leaf_module_config
 from deepspeed.utils.timer import NoopTimer, ThroughputTimer, SynchronizedWallClockTimer, \
     FORWARD_MICRO_TIMER, BACKWARD_MICRO_TIMER, BACKWARD_INNER_MICRO_TIMER, BACKWARD_REDUCE_MICRO_TIMER, \
@@ -282,6 +283,16 @@ class DeepSpeedEngine(Module):
 
         self.monitor = MonitorMaster(self._config.monitor_config)
 
+        # Configure structured logging
+        self._structured_logger = None
+        if self._config.structured_logging_config.enabled:
+            self._structured_logger = create_structured_logger(
+                name="deepspeed.engine",
+                correlation_id=self._config.structured_logging_config.correlation_id,
+                include_hostname=self._config.structured_logging_config.include_hostname,
+                level=self._config.structured_logging_config.log_level
+            )
+
         see_memory_usage(
             "DeepSpeed Engine: Before configure distributed model",
             force=self.memory_breakdown(),
@@ -407,6 +418,21 @@ class DeepSpeedEngine(Module):
             self._config.print("DeepSpeedEngine configuration")
             if self.dump_state():
                 print_configuration(self, "DeepSpeedEngine")
+
+        # Log engine initialization with structured logging
+        if self._structured_logger:
+            self._structured_logger.info(
+                "engine_init",
+                ranks=[0],
+                zero_stage=self.zero_optimization_stage(),
+                train_batch_size=self.train_batch_size(),
+                train_micro_batch_size_per_gpu=self.train_micro_batch_size_per_gpu(),
+                gradient_accumulation_steps=self.gradient_accumulation_steps(),
+                fp16_enabled=self.fp16_enabled(),
+                bfloat16_enabled=self.bfloat16_enabled(),
+                optimizer_name=self.optimizer_name(),
+                scheduler_name=self.scheduler_name(),
+            )
 
         # Use torch (un)flatten ops
         self.flatten = _flatten_dense_tensors
@@ -2573,6 +2599,26 @@ class DeepSpeedEngine(Module):
                             ))
                     self.monitor.write_events(self.summary_events)
 
+        # Structured logging for step completion
+        if self._structured_logger and self.is_gradient_accumulation_boundary():
+            step_data = {
+                "global_step": self.global_steps,
+                "global_samples": self.global_samples,
+                "lr": self.get_lr()[0] if self.get_lr() else None,
+                "skipped_steps": self.skipped_steps,
+            }
+            # Add loss scale if using fp16
+            if self.fp16_enabled() and hasattr(self.optimizer, "cur_scale"):
+                step_data["loss_scale"] = float(self.optimizer.cur_scale)
+            # Add gradient norm if available
+            if self._global_grad_norm is not None:
+                step_data["grad_norm"] = float(self._global_grad_norm)
+            # Add throughput if available
+            if hasattr(self.tput_timer, 'avg_samples_per_sec') and self.tput_timer.avg_samples_per_sec:
+                step_data["throughput"] = self.tput_timer.avg_samples_per_sec
+
+            self._structured_logger.info("step_complete", ranks=[0], **step_data)
+
         # Check flops profiling
         if flops_profiler_active:
             if self.autotuning_enabled():
@@ -3186,6 +3232,18 @@ class DeepSpeedEngine(Module):
         if self.load_universal_checkpoint() and not self.zero_optimization_partition_weights():
             self.optimizer.update_lp_params()
 
+        # Log checkpoint load with structured logging
+        if self._structured_logger and load_path is not None:
+            self._structured_logger.info(
+                "checkpoint_loaded",
+                ranks=[0],
+                load_dir=load_dir,
+                tag=tag,
+                load_path=load_path,
+                global_step=self.global_steps,
+                global_samples=self.global_samples,
+            )
+
         return load_path, client_states
 
     def _load_checkpoint(self,
@@ -3536,6 +3594,17 @@ class DeepSpeedEngine(Module):
                     fd.write(tag)
 
         dist.barrier()
+
+        # Log checkpoint save with structured logging
+        if self._structured_logger:
+            self._structured_logger.info(
+                "checkpoint_saved",
+                ranks=[0],
+                save_dir=save_dir,
+                tag=tag,
+                global_step=self.global_steps,
+                global_samples=self.global_samples,
+            )
 
         return True
 
