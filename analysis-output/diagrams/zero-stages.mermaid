@@ -1,0 +1,52 @@
+%% ZeRO Stage Comparison
+%% Commit: 4cb26cabfbdfb2dddf9f5744fdf555dde9a9396e
+
+flowchart LR
+    subgraph Stage0["Stage 0: Standard DP"]
+        direction TB
+        S0_GPU0["GPU 0<br/>Params + Grads + Optimizer"]
+        S0_GPU1["GPU 1<br/>Params + Grads + Optimizer"]
+        S0_GPU2["GPU 2<br/>Params + Grads + Optimizer"]
+    end
+
+    subgraph Stage1["Stage 1: Optimizer Partition"]
+        direction TB
+        S1_GPU0["GPU 0<br/>Params + Grads + Opt 1/3"]
+        S1_GPU1["GPU 1<br/>Params + Grads + Opt 2/3"]
+        S1_GPU2["GPU 2<br/>Params + Grads + Opt 3/3"]
+    end
+
+    subgraph Stage2["Stage 2: + Gradient Partition"]
+        direction TB
+        S2_GPU0["GPU 0<br/>Params + Grad 1/3 + Opt 1/3"]
+        S2_GPU1["GPU 1<br/>Params + Grad 2/3 + Opt 2/3"]
+        S2_GPU2["GPU 2<br/>Params + Grad 3/3 + Opt 3/3"]
+    end
+
+    subgraph Stage3["Stage 3: + Parameter Partition"]
+        direction TB
+        S3_GPU0["GPU 0<br/>Param 1/3 + Grad 1/3 + Opt 1/3"]
+        S3_GPU1["GPU 1<br/>Param 2/3 + Grad 2/3 + Opt 2/3"]
+        S3_GPU2["GPU 2<br/>Param 3/3 + Grad 3/3 + Opt 3/3"]
+    end
+
+    Stage0 --> Stage1
+    Stage1 --> Stage2
+    Stage2 --> Stage3
+
+    subgraph Legend
+        Mem0["Memory: 16Φ/GPU"]
+        Mem1["Memory: 4Φ/GPU"]
+        Mem2["Memory: 2Φ/GPU"]
+        Mem3["Memory: 0.67Φ/GPU"]
+    end
+
+    classDef stage0 fill:#ffcdd2
+    classDef stage1 fill:#fff9c4
+    classDef stage2 fill:#c8e6c9
+    classDef stage3 fill:#bbdefb
+
+    class S0_GPU0,S0_GPU1,S0_GPU2 stage0
+    class S1_GPU0,S1_GPU1,S1_GPU2 stage1
+    class S2_GPU0,S2_GPU1,S2_GPU2 stage2
+    class S3_GPU0,S3_GPU1,S3_GPU2 stage3

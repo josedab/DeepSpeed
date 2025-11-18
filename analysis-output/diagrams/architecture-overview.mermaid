@@ -1,0 +1,91 @@
+%% DeepSpeed Architecture Overview
+%% Commit: 4cb26cabfbdfb2dddf9f5744fdf555dde9a9396e
+
+flowchart TB
+    subgraph User["User Code"]
+        Script["Training Script"]
+        Model["PyTorch Model"]
+        Optimizer["PyTorch Optimizer"]
+    end
+
+    subgraph Init["Initialization"]
+        DSInit["deepspeed.initialize()"]
+        Config["DeepSpeedConfig"]
+    end
+
+    subgraph Engine["DeepSpeed Engine"]
+        DSEngine["DeepSpeedEngine"]
+        Training["Training Loop"]
+        Checkpoint["Checkpoint Manager"]
+        Monitor["Monitor"]
+    end
+
+    subgraph Optimizers["Optimizer Wrappers"]
+        ZeRO1["ZeRO Stage 1"]
+        ZeRO2["ZeRO Stage 2"]
+        ZeRO3["ZeRO Stage 3"]
+        FP16Opt["FP16 Optimizer"]
+        BF16Opt["BF16 Optimizer"]
+    end
+
+    subgraph Comm["Communication"]
+        CommBackend["Comm Backend"]
+        NCCL["NCCL"]
+        Gloo["Gloo"]
+        CCL["Intel CCL"]
+    end
+
+    subgraph Ops["Custom Operations"]
+        FusedAdam["Fused Adam"]
+        FusedLAMB["Fused LAMB"]
+        Transformer["Transformer Kernels"]
+    end
+
+    subgraph Accelerator["Hardware Abstraction"]
+        AccelLayer["get_accelerator()"]
+        CUDA["CUDA"]
+        ROCm["ROCm"]
+        XPU["Intel XPU"]
+        HPU["Habana HPU"]
+        CPU["CPU"]
+    end
+
+    Script --> DSInit
+    Model --> DSInit
+    Optimizer --> DSInit
+    Config --> DSInit
+
+    DSInit --> DSEngine
+    DSEngine --> Training
+    DSEngine --> Checkpoint
+    DSEngine --> Monitor
+
+    Training --> Optimizers
+    Optimizers --> Comm
+    Optimizers --> Ops
+
+    Comm --> CommBackend
+    CommBackend --> NCCL
+    CommBackend --> Gloo
+    CommBackend --> CCL
+
+    DSEngine --> AccelLayer
+    AccelLayer --> CUDA
+    AccelLayer --> ROCm
+    AccelLayer --> XPU
+    AccelLayer --> HPU
+    AccelLayer --> CPU
+
+    classDef userCode fill:#e1f5fe
+    classDef engine fill:#f3e5f5
+    classDef optimizer fill:#fff3e0
+    classDef comm fill:#e8f5e9
+    classDef ops fill:#fce4ec
+    classDef accel fill:#f5f5f5
+
+    class Script,Model,Optimizer userCode
+    class DSEngine,Training,Checkpoint,Monitor engine
+    class ZeRO1,ZeRO2,ZeRO3,FP16Opt,BF16Opt optimizer
+    class CommBackend,NCCL,Gloo,CCL comm
+    class FusedAdam,FusedLAMB,Transformer ops
+    class AccelLayer,CUDA,ROCm,XPU,HPU,CPU accel

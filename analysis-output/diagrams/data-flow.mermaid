@@ -1,0 +1,65 @@
+%% DeepSpeed ZeRO Data Flow
+%% Commit: 4cb26cabfbdfb2dddf9f5744fdf555dde9a9396e
+
+sequenceDiagram
+    participant User as Training Script
+    participant Engine as DeepSpeedEngine
+    participant Model as Model
+    participant ZeRO as ZeRO Optimizer
+    participant Comm as Communication
+    participant GPU0 as GPU 0
+    participant GPU1 as GPU 1
+
+    Note over User,GPU1: Forward Pass (ZeRO-3)
+
+    User->>Engine: engine(batch)
+    Engine->>ZeRO: Request parameters
+
+    ZeRO->>Comm: AllGather(param_partition)
+    Comm->>GPU0: Gather param shard
+    Comm->>GPU1: Gather param shard
+    GPU0-->>Comm: Local shard
+    GPU1-->>Comm: Local shard
+    Comm-->>ZeRO: Full parameters
+
+    ZeRO->>Model: Forward with full params
+    Model-->>ZeRO: Activations
+    ZeRO->>ZeRO: Release parameters
+
+    ZeRO-->>Engine: Output
+    Engine-->>User: Loss
+
+    Note over User,GPU1: Backward Pass
+
+    User->>Engine: engine.backward(loss)
+    Engine->>ZeRO: Backward request
+
+    ZeRO->>Comm: AllGather(params for grad)
+    Comm-->>ZeRO: Full parameters
+
+    ZeRO->>Model: Compute gradients
+    Model-->>ZeRO: Gradients
+
+    ZeRO->>Comm: ReduceScatter(gradients)
+    Comm->>GPU0: Reduced grad shard 0
+    Comm->>GPU1: Reduced grad shard 1
+
+    ZeRO-->>Engine: Backward complete
+    Engine-->>User: Return
+
+    Note over User,GPU1: Optimizer Step
+
+    User->>Engine: engine.step()
+    Engine->>ZeRO: Check accumulation boundary
+
+    alt Is Gradient Accumulation Boundary
+        ZeRO->>GPU0: Update local params
+        ZeRO->>GPU1: Update local params
+
+        Note over GPU0,GPU1: Each GPU updates only its partition
+
+        ZeRO-->>Engine: Step complete
+        Engine-->>User: Return
+    else Not Boundary
+        Engine-->>User: Skip (accumulating)
+    end
