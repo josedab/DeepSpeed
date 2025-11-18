@@ -25,6 +25,7 @@ from .wandb import WandbMonitor
 from .tensorboard import TensorBoardMonitor
 from .csv_monitor import csvMonitor
 from .comet import CometMonitor
+from deepspeed.dashboard import DashboardMonitor
 
 
 class MonitorMaster(Monitor):
@@ -35,6 +36,7 @@ class MonitorMaster(Monitor):
         self.wandb_monitor = None
         self.csv_monitor = None
         self.comet_monitor = None
+        self.dashboard_monitor = None
         self.enabled = monitor_config.enabled
 
         if dist.get_rank() == 0:
@@ -46,6 +48,8 @@ class MonitorMaster(Monitor):
                 self.csv_monitor = csvMonitor(monitor_config.csv_monitor)
             if monitor_config.comet.enabled:
                 self.comet_monitor = CometMonitor(monitor_config.comet)
+            if monitor_config.dashboard.enabled:
+                self.dashboard_monitor = DashboardMonitor(monitor_config.dashboard)
 
     def write_events(self, event_list):
         if dist.get_rank() == 0:
@@ -57,3 +61,5 @@ class MonitorMaster(Monitor):
                 self.csv_monitor.write_events(event_list)
             if self.comet_monitor is not None:
                 self.comet_monitor.write_events(event_list)
+            if self.dashboard_monitor is not None:
+                self.dashboard_monitor.write_events(event_list)

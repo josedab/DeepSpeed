@@ -7,11 +7,69 @@ tags: profiling performance-tuning
 In this tutorial, we introduce the DeepSpeed Monitor and provide examples of its usage.
 
   - [Overview](#overview)
+  - [Built-in Dashboard](#built-in-dashboard)
   - [Usage](#usage)
 
 ## Overview
 
-Monitoring model and system metrics during training is vital to ensure hardware resources are fully utilized. The DeepSpeed Monitor enables live logging of metrics through one or more monitoring backends such as PyTorch's [TensorBoard](https://pytorch.org/docs/1.8.0/tensorboard.html), [WandB](https://docs.wandb.ai/quickstart), [Comet](https://www.comet.com/site/?utm_source=deepseed&utm_medium=docs&utm_content=tutorial) and simple CSV files.
+Monitoring model and system metrics during training is vital to ensure hardware resources are fully utilized. The DeepSpeed Monitor enables live logging of metrics through one or more monitoring backends such as the **built-in Dashboard**, PyTorch's [TensorBoard](https://pytorch.org/docs/1.8.0/tensorboard.html), [WandB](https://docs.wandb.ai/quickstart), [Comet](https://www.comet.com/site/?utm_source=deepseed&utm_medium=docs&utm_content=tutorial) and simple CSV files.
+
+## Built-in Dashboard
+
+The DeepSpeed Dashboard is a lightweight, built-in monitoring solution that provides real-time training visualization without requiring external tools or accounts. Simply enable it in your configuration and open a web browser to view your training metrics.
+
+### Quick Start
+
+Add the following to your DeepSpeed configuration:
+
+```json
+{
+  "dashboard": {
+    "enabled": true,
+    "port": 8080
+  }
+}
+```
+
+Then run your training script and open `http://localhost:8080` in your browser to see real-time metrics.
+
+### Features
+
+- **Zero Setup**: No installation of external packages or account creation required
+- **Real-time Updates**: Live metric visualization with configurable update intervals
+- **Interactive Charts**: Plotly-powered charts for loss, learning rate, throughput, and timing
+- **Offline Support**: Works in air-gapped environments without internet access
+- **Lightweight**: Minimal CPU and memory overhead
+
+### Configuration Options
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `enabled` | `false` | Enable the dashboard server |
+| `port` | `8080` | Port number for the HTTP server |
+| `host` | `localhost` | Host address (`localhost` for local-only, `0.0.0.0` for external access) |
+| `update_interval_ms` | `1000` | UI update interval in milliseconds |
+| `max_history` | `10000` | Maximum data points kept per metric |
+| `open_browser` | `false` | Automatically open browser on startup |
+
+### Example Configuration
+
+```json
+{
+  "dashboard": {
+    "enabled": true,
+    "port": 9090,
+    "host": "0.0.0.0",
+    "update_interval_ms": 500,
+    "max_history": 5000,
+    "open_browser": true
+  }
+}
+```
+
+### Security Note
+
+By default, the dashboard binds to `localhost` and is only accessible from the local machine. If you set `host` to `0.0.0.0`, the dashboard will be accessible from other machines on the network. Use this setting with caution in shared environments.
 
 Below is a live monitoring view for TensorBoard:
 
@@ -38,22 +96,26 @@ When using DeepSpeed for model training, the Monitor can be configured in the De
 
 ```json
 {
+  "dashboard": {
+    "enabled": true,
+    "port": 8080
+  },
   "tensorboard": {
     "enabled": true,
     "output_path": "output/ds_logs/",
     "job_name": "train_bert"
-  }
+  },
   "wandb": {
     "enabled": true,
     "team": "my_team",
     "group": "my_group",
     "project": "my_project"
-  }
+  },
   "comet": {
     "enabled": true,
     "project": "my_project",
     "experiment_name": "my_experiment"
-  }
+  },
   "csv_monitor": {
     "enabled": true,
     "output_path": "output/ds_logs/",

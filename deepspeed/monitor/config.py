@@ -10,7 +10,7 @@ from deepspeed.runtime.config_utils import DeepSpeedConfigModel
 
 
 def get_monitor_config(param_dict):
-    monitor_dict = {key: param_dict.get(key, {}) for key in ("tensorboard", "wandb", "csv_monitor", "comet")}
+    monitor_dict = {key: param_dict.get(key, {}) for key in ("tensorboard", "wandb", "csv_monitor", "comet", "dashboard")}
     return DeepSpeedMonitorConfig(**monitor_dict)
 
 
@@ -122,6 +122,31 @@ class CometConfig(DeepSpeedConfigModel):
     """
 
 
+class DashboardConfig(DeepSpeedConfigModel):
+    """Sets parameters for the built-in observability dashboard."""
+
+    enabled: bool = False
+    """ Whether the dashboard server is enabled. """
+
+    port: int = 8080
+    """ Port number for the dashboard HTTP server. """
+
+    host: str = "localhost"
+    """
+    Host address for the dashboard server. Use 'localhost' for local-only access
+    or '0.0.0.0' to allow external connections.
+    """
+
+    update_interval_ms: int = 1000
+    """ Update interval in milliseconds for the dashboard UI. """
+
+    max_history: int = 10000
+    """ Maximum number of data points to keep in history per metric. """
+
+    open_browser: bool = False
+    """ Whether to automatically open the dashboard in a web browser on startup. """
+
+
 class DeepSpeedMonitorConfig(DeepSpeedConfigModel):
     """Sets parameters for various monitoring methods."""
 
@@ -137,8 +162,13 @@ class DeepSpeedMonitorConfig(DeepSpeedConfigModel):
     csv_monitor: CSVConfig = {}
     """ Local CSV output of monitoring data. """
 
+    dashboard: DashboardConfig = {}
+    """ Built-in observability dashboard for real-time training monitoring. """
+
     @model_validator(mode="after")
     def check_enabled(self):
-        enabled = self.tensorboard.enabled or self.wandb.enabled or self.csv_monitor.enabled or self.comet.enabled
+        enabled = (self.tensorboard.enabled or self.wandb.enabled or
+                   self.csv_monitor.enabled or self.comet.enabled or
+                   self.dashboard.enabled)
         self.__dict__["enabled"] = enabled
         return self
