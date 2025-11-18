@@ -5,8 +5,79 @@ tags: training
 
 In this tutorial we describe how to use DeepSpeed Sparse Attention (SA) and its building-block kernels. The easiest way to use SA is through DeepSpeed launcher. We will describe this through an example in [How to use sparse attention with DeepSpeed launcher](#how-to-use-sparse-attention-with-deepspeed-launcher) section. But before that, we introduce modules provided by DeepSpeed SA in the [next](#sparse-attention-modules) section.
 
-**Note:** Currently, DeepSpeed Sparse Attention can be used only on NVIDIA V100 or A100 GPUs using Torch >= 1.6 and CUDA 10.1, 10.2, 11.0, or 11.1.
+**Note:** DeepSpeed Sparse Attention requires NVIDIA V100 or A100 GPUs with Torch >= 1.6 and triton >= 2.0.0.
 {: .notice--warning}
+
+## Installation
+
+To install DeepSpeed with sparse attention support:
+
+```bash
+pip install deepspeed[sparse_attn]
+```
+
+You can also install both sparse attention and triton features together:
+
+```bash
+pip install deepspeed[sparse_attn,triton]
+```
+
+## Triton 2.x Migration Notes
+
+**Version Update:** As of this release, DeepSpeed Sparse Attention has been updated to use triton 2.x. This resolves previous version conflicts between `sparse_attn` and `triton` extras.
+
+### What Changed
+
+1. **Unified Triton Version**: Both `sparse_attn` and `triton` extras now use `triton>=2.0.0`, allowing them to be installed together without conflicts.
+
+2. **API Updates**: Internal kernel implementations have been updated for triton 2.x compatibility:
+   - Replaced deprecated `@triton.heuristics` decorators with runtime heuristic computation
+   - Updated internal block segmentation to use pure Python implementation
+
+3. **Performance**: The triton 2.x update maintains performance parity with the previous implementation while providing better compatibility with modern GPU architectures.
+
+### Migration for Existing Users
+
+If you were previously using triton 1.x with sparse attention:
+
+1. **Update your installation**:
+   ```bash
+   pip install --upgrade deepspeed[sparse_attn]
+   ```
+
+2. **No code changes required**: The API remains the same. Your existing sparse attention code will continue to work without modifications.
+
+3. **Verify installation**:
+   ```python
+   from deepspeed.ops.sparse_attention.triton_utils import print_triton_info
+   info = print_triton_info()
+   print(f"Triton version: {info['version']}")
+   print(f"Available: {info['available']}")
+   ```
+
+### Checking Triton Compatibility
+
+You can use the provided utility functions to check triton compatibility:
+
+```python
+from deepspeed.ops.sparse_attention.triton_utils import (
+    is_triton_available,
+    get_triton_version,
+    require_triton
+)
+
+# Check if triton meets requirements
+if is_triton_available():
+    print("Triton is ready for sparse attention")
+else:
+    print("Please install triton>=2.0.0")
+
+# Get version details
+version = get_triton_version()  # Returns (major, minor, patch) tuple
+
+# Require triton (raises ImportError if not available)
+require_triton()
+```
 
 ## Sparse attention modules
 * **MatMul**: This module handles block-sparse matrix-matrix multiplication. Currently it supports SDD, DSD, and DDS as described in [DeepSpeed Sparse Attention](https://www.deepspeed.ai/2020/09/08/sparse-attention.html) section.

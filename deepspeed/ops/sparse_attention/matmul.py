@@ -6,12 +6,92 @@
 # DeepSpeed note, code taken & adapted from commit 9aa94789f13ada713af36cfd8cca2fc9a7f6b79a
 # https://github.com/ptillet/torch-blocksparse/blob/master/torch_blocksparse/matmul.py
 import importlib
+import numpy as np
 import torch
 
 import triton
 import triton.language as tl
-import triton._C.libtriton as libtriton
 from deepspeed.accelerator import get_accelerator
+
+
+def _superblock(layout_ptr, layout_shape_0, layout_shape_1, layout_shape_2, start_width):
+    """
+    Pure Python implementation of superblock segmentation for sparse attention.
+
+    This function segments a sparse attention layout into superblocks for efficient
+    GPU execution. It groups non-zero blocks together to maximize parallelism.
+
+    Args:
+        layout_ptr: Pointer to layout tensor data (or numpy array directly)
+        layout_shape_0: Number of heads (or batch dim)
+        layout_shape_1: Number of rows in each head's layout
+        layout_shape_2: Number of columns in each head's layout
+        start_width: Initial width for segmentation
+
+    Returns:
+        List of (size, nnz_array) tuples where:
+        - size: block size for this segment
+        - nnz_array: numpy array of shape (N, 4) with (head, row, col, block_id)
+    """
+    # Convert layout to numpy if it's a tensor
+    if hasattr(layout_ptr, 'cpu'):
+        layout = layout_ptr.cpu().numpy()
+    elif isinstance(layout_ptr, int):
+        # If it's a pointer, we need to get the tensor from somewhere else
+        # This shouldn't happen in our updated code path
+        raise ValueError("Raw pointers not supported in Python superblock implementation")
+    else:
+        layout = np.array(layout_ptr)
+
+    # Reshape if needed
+    if layout.ndim == 1:
+        layout = layout.reshape(layout_shape_0, layout_shape_1, layout_shape_2)
+
+    results = []
+
+    # Find all non-zero positions
+    nonzero_positions = []
+    block_id = 0
+    for h in range(layout_shape_0):
+        for i in range(layout_shape_1):
+            for j in range(layout_shape_2):
+                if layout[h, i, j] != 0:
+                    nonzero_positions.append([h, i, j, block_id])
+                    block_id += 1
+
+    if not nonzero_positions:
+        return [(1, np.array([], dtype=np.int32).reshape(0, 4))]
+
+    nonzero_positions = np.array(nonzero_positions, dtype=np.int32)
+    total_blocks = len(nonzero_positions)
+
+    # Segment into superblocks based on start_width
+    # Try to group blocks efficiently
+    current_width = start_width
+
+    while current_width >= 1:
+        size = current_width
+        # Calculate how many complete groups we can make
+        num_complete_groups = total_blocks // (size * size)
+
+        if num_complete_groups > 0:
+            blocks_in_groups = num_complete_groups * size * size
+            group_nnz = nonzero_positions[:blocks_in_groups].copy()
+            results.append((size, group_nnz))
+            nonzero_positions = nonzero_positions[blocks_in_groups:]
+            total_blocks = len(nonzero_positions)
+
+        current_width //= 2
+
+    # Handle remaining blocks with size 1
+    if total_blocks > 0:
+        results.append((1, nonzero_positions.copy()))
+
+    # Ensure we return at least one result
+    if not results:
+        results = [(1, np.array([], dtype=np.int32).reshape(0, 4))]
+
+    return results
 
 
 @triton.jit
@@ -273,8 +353,9 @@ class _sparse_matmul(torch.autograd.Function):
         #segmented = _sparse_matmul.sdd_segment(layout.type(torch.int32), start_width)
         start_width = (128 if block > 16 else 32) // block
         layout = layout.type(torch.int32)
-        segmented = libtriton.superblock(layout.data_ptr(), layout.shape[0], layout.shape[1], layout.shape[2],
-                                         start_width)
+        # Use Python implementation instead of libtriton.superblock for triton 2.x compatibility
+        segmented = _superblock(layout, layout.shape[0], layout.shape[1], layout.shape[2],
+                                start_width)
         luts, widths, packs = [], [], []
         for size, nnz in segmented:
             """ width = nnz.shape[0] // (size * size)

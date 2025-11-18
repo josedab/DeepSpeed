@@ -31,8 +31,6 @@ def num_warps(n):
     return 16
 
 
-@triton.heuristics({'num_warps': lambda *args, **meta: num_warps(args[6] * meta['BLOCK'])})
-@triton.heuristics({'TN': lambda *args, **meta: next_power_of_2(args[6] * meta['BLOCK'])})
 @triton.jit
 def _forward(X, scale, LUT, RPE, KP_M, ATTN_M, sizemax, stride_zx, stride_zrpe, stride_hrpe, stride_srpe, stride_zkpm,
              stride_zattnm, **meta):
@@ -87,8 +85,6 @@ def _forward(X, scale, LUT, RPE, KP_M, ATTN_M, sizemax, stride_zx, stride_zrpe, 
     tl.store(px, x, mask=check)
 
 
-@triton.heuristics({'num_warps': lambda *args, **meta: num_warps(args[4] * meta['BLOCK'])})
-@triton.heuristics({'TN': lambda *args, **meta: next_power_of_2(args[4]) * meta['BLOCK']})
 @triton.jit
 def _backward(X, scale, DX, LUT, sizemax, stride_zx, stride_zdx, **meta):
     pidhm = tl.program_id(0)
@@ -181,8 +177,12 @@ class _sparse_softmax(torch.autograd.Function):
 
         # run kernel
         M = x.shape[0]
+        # Compute heuristics that were previously in decorators
+        TN = next_power_of_2(maxlut * block)
+        kernel_num_warps = num_warps(maxlut * block)
         meta = {
             'BLOCK': block,
+            'TN': TN,
             'APPLY_SCALE': apply_scale,
             'APPLY_RPE': apply_rpe,
             'APPLY_KP_MASK': apply_kp_mask,
@@ -192,7 +192,8 @@ class _sparse_softmax(torch.autograd.Function):
         }
         grid = lambda opt: [spdims[0] * spdims[1] * block, M]
         _forward[grid](x, scale, lut, rpe, key_padding_mask, attn_mask, maxlut, x.stride(0),\
-                       stride_zrpe, stride_hrpe, stride_srpe, stride_zkpm, stride_zattnm, **meta)
+                       stride_zrpe, stride_hrpe, stride_srpe, stride_zkpm, stride_zattnm,
+                       num_warps=kernel_num_warps, **meta)
 
         # save to context
         ctx.mark_dirty(x)
@@ -216,8 +217,12 @@ class _sparse_softmax(torch.autograd.Function):
         x, lut = ctx.saved_tensors
         # run kernel
         M = x.shape[0]
+        # Compute heuristics that were previously in decorators
+        TN = next_power_of_2(ctx.maxlut) * ctx.block
+        kernel_num_warps = num_warps(ctx.maxlut * ctx.block)
         grid = lambda opt: [ctx.spdims[0] * ctx.spdims[1] * ctx.block, M]
-        _backward[grid](x, ctx.scale, dx, lut, ctx.maxlut, x.stride(0), dx.stride(0), BLOCK=ctx.block)
+        _backward[grid](x, ctx.scale, dx, lut, ctx.maxlut, x.stride(0), dx.stride(0),
+                        BLOCK=ctx.block, TN=TN, num_warps=kernel_num_warps)
         return dx, None, None, None, None, None, None, None, None, None, None, None, None, None, None
 
 
