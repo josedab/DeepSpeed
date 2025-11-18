@@ -21,3 +21,5 @@ from .z3_leaf_module import set_z3_leaf_modules, unset_z3_leaf_modules, get_z3_l
 from .mixed_precision_linkage import link_hp_params, lazy_init_hp_params_optimizer_state
 from deepspeed.runtime.dataloader import RepeatingLoader
 from .numa import get_numactl_cmd
+from .config_linter import ConfigLinter, lint_config
+from .config_helper import suggest_config, estimate_memory_per_gpu

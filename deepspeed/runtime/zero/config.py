@@ -6,8 +6,9 @@
 import sys
 from typing import Optional, Dict, Any
 from enum import Enum
-from pydantic import Field, model_validator
+from pydantic import Field, model_validator, field_validator
 from deepspeed.runtime.config_utils import get_scalar_param, pp_int, DeepSpeedConfigModel
+from deepspeed.runtime.config_errors import ConfigError
 from deepspeed.utils import logger
 from .offload_config import DeepSpeedZeroOffloadParamConfig, DeepSpeedZeroOffloadOptimizerConfig, OffloadDeviceEnum
 from deepspeed.runtime.zenflow.zenflow_config import ZenFlowConfig
@@ -363,6 +364,27 @@ class DeepSpeedZeroConfig(DeepSpeedConfigModel):
     """
 
     # Validators
+    @field_validator('stage', mode='before')
+    @classmethod
+    def validate_stage(cls, v):
+        valid_stages = [0, 1, 2, 3]
+        if isinstance(v, int) and v not in valid_stages:
+            stage_descriptions = """
+Stage 0: Standard data parallelism (no ZeRO optimization)
+Stage 1: Optimizer state partitioning (4x memory reduction)
+Stage 2: + Gradient partitioning (8x memory reduction)
+Stage 3: + Parameter partitioning (linear scaling with GPU count)"""
+            raise ConfigError(
+                message=f"Invalid ZeRO stage: {v}",
+                parameter="zero_optimization.stage",
+                actual_value=v,
+                valid_values=valid_stages,
+                suggestion="Start with stage 2 for most use cases. Use stage 3 for very large models.",
+                calculation=stage_descriptions,
+                docs_link="https://www.deepspeed.ai/docs/config-json/#zero-optimization"
+            )
+        return v
+
     @model_validator(mode="after")
     def overlap_comm_valid(self):
         if self.overlap_comm is None:
@@ -373,5 +395,13 @@ class DeepSpeedZeroConfig(DeepSpeedConfigModel):
     def offload_ratio_check(self):
         offload_config = self.offload_optimizer
         if offload_config and offload_config.ratio < 1.0:
-            assert self.stage == ZeroStageEnum.weights, "Partial offloading only supported for ZeRO Stage 3."
+            if self.stage != ZeroStageEnum.weights:
+                raise ConfigError(
+                    message="Partial offloading only supported for ZeRO Stage 3",
+                    parameter="zero_optimization.offload_optimizer.ratio",
+                    actual_value=offload_config.ratio,
+                    suggestion="Either set ratio to 1.0 or use ZeRO Stage 3",
+                    related_params=["zero_optimization.stage", "zero_optimization.offload_optimizer"],
+                    docs_link="https://www.deepspeed.ai/docs/config-json/#zero-optimization"
+                )
         return self

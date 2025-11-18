@@ -93,8 +93,8 @@ ADAM_W_MODE = "adam_w_mode"
 ADAM_W_MODE_DEFAULT = True
 
 
-class DeepSpeedConfigError(Exception):
-    pass
+# Import error classes for backwards compatibility
+from .config_errors import DeepSpeedConfigError, ConfigError
 
 
 class DtypeEnum(Enum):
@@ -207,7 +207,14 @@ def get_communication_data_type(param_dict,
     elif val == "bf16":
         return torch.bfloat16
 
-    raise ValueError(f"Invalid communication_data_type. Supported data types: ['fp16', 'bf16', 'fp32']. Got: {val}")
+    raise ConfigError(
+        message="Invalid communication data type",
+        parameter="communication_data_type",
+        actual_value=val,
+        valid_values=["fp16", "bf16", "fp32"],
+        suggestion="Use 'fp32' for best accuracy, 'fp16' for memory savings, or 'bf16' for balance (Ampere+ GPUs)",
+        docs_link="https://www.deepspeed.ai/docs/config-json/#communication-data-type"
+    )
 
 
 def get_prescale_gradients(param_dict):
@@ -608,9 +615,14 @@ def get_checkpoint_tag_validation_mode(checkpoint_params):
     if tag_validation_mode in CHECKPOINT_TAG_VALIDATION_MODES:
         return tag_validation_mode
     else:
-        raise DeepSpeedConfigError(
-            "Checkpoint config contains invalid tag_validation "
-            f"value of {tag_validation_mode}, expecting one of {CHECKPOINT_TAG_VALIDATION_MODES}")
+        raise ConfigError(
+            message="Invalid checkpoint tag validation mode",
+            parameter="checkpoint.tag_validation",
+            actual_value=tag_validation_mode,
+            valid_values=list(CHECKPOINT_TAG_VALIDATION_MODES),
+            suggestion="Use 'WARN' to log warnings for mismatched tags, 'IGNORE' to skip validation, or 'FAIL' to raise errors",
+            docs_link="https://www.deepspeed.ai/docs/config-json/#checkpoint-options"
+        )
 
 
 def get_checkpoint_parallel_write_pipeline(checkpoint_params):
@@ -620,8 +632,14 @@ def get_checkpoint_parallel_write_pipeline(checkpoint_params):
     if par_write_pipeline in [True, False]:
         return par_write_pipeline
     else:
-        raise DeepSpeedConfigError("checkpoint::parallel_write::pipeline_stage "
-                                   f"value of '{par_write_pipeline}' is invalid, expecting: true or false")
+        raise ConfigError(
+            message="Invalid checkpoint parallel write pipeline stage value",
+            parameter="checkpoint.parallel_write.pipeline_stage",
+            actual_value=par_write_pipeline,
+            valid_values=[True, False],
+            suggestion="Set to true to enable pipeline stage parallel writing, or false to disable",
+            docs_link="https://www.deepspeed.ai/docs/config-json/#checkpoint-options"
+        )
 
 
 def get_dataloader_drop_last(param_dict):
@@ -781,8 +799,14 @@ class DeepSpeedConfig(object):
         self.gradient_clipping = get_gradient_clipping(param_dict)
         self.float16_config = get_float16_config(param_dict)
         self.bfloat16_config = get_bfloat16_config(param_dict)
-        assert not (self.float16_config.enabled
-                    and self.bfloat16_config.enabled), 'bfloat16 and fp16 modes cannot be simultaneously enabled'
+        if self.float16_config.enabled and self.bfloat16_config.enabled:
+            raise ConfigError(
+                message="Cannot enable both FP16 and BF16",
+                parameter="fp16.enabled / bf16.enabled",
+                actual_value="both true",
+                suggestion="Choose one precision mode. BF16 is recommended for transformers on Ampere+ GPUs.",
+                docs_link="https://www.deepspeed.ai/docs/config-json/#fp16-training-options"
+            )
 
         self.amp_enabled = get_amp_enabled(param_dict)
         self.amp_params = get_amp_params(param_dict)
@@ -877,16 +901,67 @@ class DeepSpeedConfig(object):
         micro_batch = self.train_micro_batch_size_per_gpu
         grad_acc = self.gradient_accumulation_steps
 
-        assert (train_batch > 0), f"Train batch size: {train_batch} has to be greater than 0"
+        if train_batch <= 0:
+            raise ConfigError(
+                message="train_batch_size must be greater than 0",
+                parameter="train_batch_size",
+                actual_value=train_batch,
+                valid_values="positive integer",
+                suggestion="Set train_batch_size to a positive integer value",
+                docs_link="https://www.deepspeed.ai/docs/config-json/#batch-size-related-parameters"
+            )
 
-        assert (micro_batch > 0), f"Micro batch size per gpu: {micro_batch} has to be greater than 0"
+        if micro_batch <= 0:
+            raise ConfigError(
+                message="train_micro_batch_size_per_gpu must be greater than 0",
+                parameter="train_micro_batch_size_per_gpu",
+                actual_value=micro_batch,
+                valid_values="positive integer",
+                suggestion="Set train_micro_batch_size_per_gpu to a positive integer value",
+                docs_link="https://www.deepspeed.ai/docs/config-json/#batch-size-related-parameters"
+            )
 
-        assert (grad_acc > 0), f"Gradient accumulation steps: {grad_acc} has to be greater than 0"
+        if grad_acc <= 0:
+            raise ConfigError(
+                message="gradient_accumulation_steps must be greater than 0",
+                parameter="gradient_accumulation_steps",
+                actual_value=grad_acc,
+                valid_values="positive integer",
+                suggestion="Set gradient_accumulation_steps to a positive integer value (default is 1)",
+                docs_link="https://www.deepspeed.ai/docs/config-json/#batch-size-related-parameters"
+            )
 
-        assert train_batch == micro_batch * grad_acc * self.world_size, (
-            f"Check batch related parameters. train_batch_size is not equal "
-            "to micro_batch_per_gpu * gradient_acc_step * world_size "
-            f"{train_batch} != {micro_batch} * {grad_acc} * {self.world_size}")
+        expected_batch = micro_batch * grad_acc * self.world_size
+        if train_batch != expected_batch:
+            # Calculate suggestions
+            suggested_gas = train_batch / (micro_batch * self.world_size)
+            suggested_batch_floor = micro_batch * self.world_size * int(suggested_gas)
+            suggested_batch_ceil = micro_batch * self.world_size * (int(suggested_gas) + 1)
+
+            calculation = f"""train_batch_size must equal:
+  micro_batch_size × world_size × gradient_accumulation_steps
+
+Your configuration:
+  train_batch_size: {train_batch}
+  micro_batch_size_per_gpu: {micro_batch}
+  world_size: {self.world_size}
+  gradient_accumulation_steps: {grad_acc}
+
+This gives: {micro_batch} × {self.world_size} × {grad_acc} = {expected_batch} (expected {train_batch})
+
+Suggestions:
+  - Set train_batch_size to {suggested_batch_floor} (for GAS = {int(suggested_gas)})
+  - Set train_batch_size to {suggested_batch_ceil} (for GAS = {int(suggested_gas) + 1})
+  - Set gradient_accumulation_steps to {train_batch // (micro_batch * self.world_size)} with adjusted batch size"""
+
+            raise ConfigError(
+                message="Batch size configuration error",
+                parameter="train_batch_size",
+                actual_value=train_batch,
+                related_params=["train_micro_batch_size_per_gpu", "gradient_accumulation_steps", "world_size"],
+                calculation=calculation,
+                docs_link="https://www.deepspeed.ai/docs/config-json/#batch-size-related-parameters"
+            )
 
     def _set_batch_related_parameters(self):
 
@@ -930,8 +1005,14 @@ class DeepSpeedConfig(object):
 
         # either none of the three parameters are provided or just gradient_accumulation_step is provided
         else:
-            assert False, \
-                'Either train_batch_size or train_micro_batch_size_per_gpu needs to be provided'
+            raise ConfigError(
+                message="Missing required batch size configuration",
+                parameter="train_batch_size / train_micro_batch_size_per_gpu",
+                actual_value="not provided",
+                suggestion="Provide either train_batch_size or train_micro_batch_size_per_gpu (or both)",
+                related_params=["train_batch_size", "train_micro_batch_size_per_gpu", "gradient_accumulation_steps"],
+                docs_link="https://www.deepspeed.ai/docs/config-json/#batch-size-related-parameters"
+            )
 
         #print(f"final: {self.train_batch_size=} {self.train_micro_batch_size_per_gpu=} {self.gradient_accumulation_steps=}")
 
