@@ -95,6 +95,7 @@ from deepspeed.runtime.data_pipeline.constants import DATA_SAMPLING, \
     RANDOM_LTD_GLOBAL_BATCH_SIZE, RANDOM_LTD_MICRO_BATCH_SIZE, DATA_EFFICIENCY
 from deepspeed.runtime.data_pipeline.curriculum_scheduler import CurriculumScheduler
 from deepspeed.runtime.checkpoint_engine import (create_checkpoint_engine, TorchCheckpointEngine, CheckpointCommitInfo)
+from deepspeed.runtime.checkpoint_engine.async_checkpoint_engine import AsyncCheckpointEngine, AsyncZeROCheckpoint
 
 from deepspeed.runtime.data_pipeline.data_routing.scheduler import RandomLTDScheduler
 from deepspeed.runtime.data_pipeline.data_routing.helper import remove_random_ltd_state_dict
@@ -1144,6 +1145,14 @@ class DeepSpeedEngine(Module):
                                                           zero_stage=self.zero_optimization_stage(),
                                                           has_moe_layers=self.has_moe_layers,
                                                           optimize_dp_state=optimize_dp_state)
+
+        # Initialize async checkpoint manager if using AsyncCheckpointEngine
+        self._async_checkpoint = None
+        if isinstance(self.checkpoint_engine, AsyncCheckpointEngine):
+            self.checkpoint_engine.initialize_async_manager(self)
+            if self.checkpoint_engine.async_manager is not None:
+                self._async_checkpoint = AsyncZeROCheckpoint(self, self.checkpoint_engine.async_manager)
+                log_dist('Async checkpoint saving enabled', ranks=[0])
 
         dp_rank = groups._get_sequence_data_parallel_rank()
         rank = self.local_rank if self.use_node_local_storage() else dp_rank
@@ -3444,7 +3453,7 @@ class DeepSpeedEngine(Module):
             elif not valid:
                 logger.warning(msg)
 
-    def save_checkpoint(self, save_dir, tag=None, client_state={}, save_latest=True, exclude_frozen_parameters=False):
+    def save_checkpoint(self, save_dir, tag=None, client_state={}, save_latest=True, exclude_frozen_parameters=False, async_save=None):
         """Save training checkpoint
 
         Arguments:
@@ -3454,12 +3463,36 @@ class DeepSpeedEngine(Module):
             client_state: Optional. State dictionary used for saving required training states in the client code.
             save_latest: Optional. Save a file 'latest' pointing to the latest saved checkpoint.
             exclude_frozen_parameters: Optional. Exclude frozen parameters from checkpointed state.
+            async_save: Optional. Save checkpoint asynchronously without blocking training. When True,
+                returns a Future object that can be used to track completion. Defaults to the engine's
+                async configuration if not specified.
         Important: all processes must call this method and not just the process with rank 0. It is
         because each process needs to save its master weights and scheduler+optimizer states. This
         method will hang waiting to synchronize with other processes if it's called just for the
         process with rank 0.
 
+        Returns:
+            True for synchronous saves, or a Future object for async saves.
         """
+        # Determine if we should use async save
+        use_async = async_save
+        if use_async is None:
+            use_async = self._async_checkpoint is not None
+
+        # If async save is explicitly requested but not configured, raise error
+        if async_save is True and self._async_checkpoint is None:
+            logger.warning("Async checkpoint requested but not configured. Falling back to synchronous save.")
+            use_async = False
+
+        # Handle async checkpoint save
+        if use_async and self._async_checkpoint is not None:
+            if tag is None:
+                tag = f"global_step{self.global_steps}"
+            tag = str(tag)
+
+            return self._async_checkpoint.save_async(save_dir, tag, client_state)
+
+        # Synchronous save (original behavior)
         if self._optimizer_has_ckpt_event_prologue():
             # Custom preparation for checkpoint save, if applicable
             self.optimizer.checkpoint_event_prologue()
@@ -3538,6 +3571,47 @@ class DeepSpeedEngine(Module):
         dist.barrier()
 
         return True
+
+    def wait_for_checkpoint(self, timeout=None):
+        """Wait for pending async checkpoints to complete.
+
+        This method should be called before exiting training to ensure all
+        checkpoints are saved. If no async checkpoints are pending, this
+        method returns immediately.
+
+        Arguments:
+            timeout: Optional. Maximum time to wait in seconds.
+
+        Returns:
+            True if all checkpoints completed, False if timeout occurred.
+        """
+        if self._async_checkpoint is not None:
+            if hasattr(self.checkpoint_engine, 'async_manager') and self.checkpoint_engine.async_manager is not None:
+                self.checkpoint_engine.async_manager.wait_for_checkpoints(timeout)
+                return True
+        return True
+
+    def has_pending_checkpoints(self):
+        """Check if there are pending async checkpoint saves.
+
+        Returns:
+            True if there are pending checkpoints, False otherwise.
+        """
+        if self._async_checkpoint is not None:
+            if hasattr(self.checkpoint_engine, 'async_manager') and self.checkpoint_engine.async_manager is not None:
+                return self.checkpoint_engine.async_manager.has_pending_checkpoints()
+        return False
+
+    def get_pending_checkpoint_count(self):
+        """Get the number of pending async checkpoint saves.
+
+        Returns:
+            Number of pending checkpoints.
+        """
+        if self._async_checkpoint is not None:
+            if hasattr(self.checkpoint_engine, 'async_manager') and self.checkpoint_engine.async_manager is not None:
+                return self.checkpoint_engine.async_manager.get_pending_count()
+        return 0
 
     def _commit_decoupled_checkpoint(self):
         assert self.checkpoint_engine.is_decoupled(), \

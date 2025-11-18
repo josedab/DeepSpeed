@@ -15,7 +15,11 @@ VALID_VALUES = {
 CHECKPOINT_DEFAULT_DICT = {
     CHECKPOINT_TAG_VALIDATION: CHECKPOINT_TAG_VALIDATION_DEFAULT,
     CHECKPOINT_SERIALIZATION: CHECKPOINT_SERIALIZATION_DEFAULT,
-    CHECKPOINT_WRITER: CHECKPOINT_WRITER_DEFAULT
+    CHECKPOINT_WRITER: CHECKPOINT_WRITER_DEFAULT,
+    CHECKPOINT_ASYNC_SAVE: CHECKPOINT_ASYNC_SAVE_DEFAULT,
+    CHECKPOINT_STAGING_BUFFER_SIZE: CHECKPOINT_STAGING_BUFFER_SIZE_DEFAULT,
+    CHECKPOINT_MAX_PENDING: CHECKPOINT_MAX_PENDING_DEFAULT,
+    CHECKPOINT_SAVE_ON_SIGTERM: CHECKPOINT_SAVE_ON_SIGTERM_DEFAULT
 }
 
 
@@ -69,9 +73,38 @@ def get_checkpoint_config(param_dict):
         CHECKPOINT_SERIALIZATION:
         get_scalar_param(checkpoint_dict, CHECKPOINT_SERIALIZATION, CHECKPOINT_SERIALIZATION_DEFAULT),
         CHECKPOINT_WRITER:
-        get_checkpoint_writer_config(checkpoint_dict)
+        get_checkpoint_writer_config(checkpoint_dict),
+        CHECKPOINT_ASYNC_SAVE:
+        get_scalar_param(checkpoint_dict, CHECKPOINT_ASYNC_SAVE, CHECKPOINT_ASYNC_SAVE_DEFAULT),
+        CHECKPOINT_STAGING_BUFFER_SIZE:
+        _parse_size_param(get_scalar_param(checkpoint_dict, CHECKPOINT_STAGING_BUFFER_SIZE, CHECKPOINT_STAGING_BUFFER_SIZE_DEFAULT)),
+        CHECKPOINT_MAX_PENDING:
+        get_scalar_param(checkpoint_dict, CHECKPOINT_MAX_PENDING, CHECKPOINT_MAX_PENDING_DEFAULT),
+        CHECKPOINT_SAVE_ON_SIGTERM:
+        get_scalar_param(checkpoint_dict, CHECKPOINT_SAVE_ON_SIGTERM, CHECKPOINT_SAVE_ON_SIGTERM_DEFAULT)
     }
 
     _validate_config_values(CHECKPOINT, checkpoint_config, VALID_VALUES)
 
     return checkpoint_config
+
+
+def _parse_size_param(value):
+    """Parse size parameter that can be int or string like '2GB'."""
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str):
+        value = value.strip().upper()
+        multipliers = {
+            'B': 1,
+            'KB': 1024,
+            'MB': 1024 ** 2,
+            'GB': 1024 ** 3,
+            'TB': 1024 ** 4
+        }
+        for suffix, multiplier in multipliers.items():
+            if value.endswith(suffix):
+                number = value[:-len(suffix)].strip()
+                return int(float(number) * multiplier)
+        return int(value)
+    return value

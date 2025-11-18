@@ -83,3 +83,18 @@ CHECKPOINT_DATA_PARALLEL_UNITS = [
 
 CHECKPOINT_WRITER_DECOUPLED = "decoupled"
 CHECKPOINT_WRITER_DECOUPLED_DEFAULT = False
+
+#########################################
+# Async checkpoint config params
+#########################################
+CHECKPOINT_ASYNC_SAVE = "async_save"
+CHECKPOINT_ASYNC_SAVE_DEFAULT = False
+
+CHECKPOINT_STAGING_BUFFER_SIZE = "staging_buffer_size"
+CHECKPOINT_STAGING_BUFFER_SIZE_DEFAULT = 2 * (1024 ** 3)  # 2GB
+
+CHECKPOINT_MAX_PENDING = "max_pending_checkpoints"
+CHECKPOINT_MAX_PENDING_DEFAULT = 2
+
+CHECKPOINT_SAVE_ON_SIGTERM = "save_on_sigterm"
+CHECKPOINT_SAVE_ON_SIGTERM_DEFAULT = True

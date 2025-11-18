@@ -10,10 +10,22 @@ from deepspeed import comm as dist
 from .decoupled_checkpoint_engine import DecoupledCheckpointEngine
 from .fast_checkpoint_engine import FastCheckpointEngine
 from .torch_checkpoint_engine import TorchCheckpointEngine
+from .async_checkpoint_engine import AsyncCheckpointEngine, AsyncCheckpointConfig
 
 
 def create_checkpoint_engine(config_params, groups, zero_stage, has_moe_layers, optimize_dp_state):
     if config_params is not None:
+        # Check for async checkpoint configuration
+        checkpoint_config = config_params.checkpoint_config
+        if checkpoint_config.get(CHECKPOINT_ASYNC_SAVE, CHECKPOINT_ASYNC_SAVE_DEFAULT):
+            async_config = AsyncCheckpointConfig(
+                enabled=True,
+                staging_buffer_size=checkpoint_config.get(CHECKPOINT_STAGING_BUFFER_SIZE, CHECKPOINT_STAGING_BUFFER_SIZE_DEFAULT),
+                max_pending_checkpoints=checkpoint_config.get(CHECKPOINT_MAX_PENDING, CHECKPOINT_MAX_PENDING_DEFAULT),
+                save_on_sigterm=checkpoint_config.get(CHECKPOINT_SAVE_ON_SIGTERM, CHECKPOINT_SAVE_ON_SIGTERM_DEFAULT)
+            )
+            return AsyncCheckpointEngine(config_params, async_config)
+
         if config_params.checkpoint_config[CHECKPOINT_WRITER] is not None:
             writer_config = config_params.checkpoint_config[CHECKPOINT_WRITER]
             dp_writer_config = create_data_parallel_writer_config(
