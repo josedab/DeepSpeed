@@ -2,10 +2,10 @@ einops
 hjson
 msgpack
 ninja
-numpy
+numpy>=1.20.0
 packaging>=20.0
 psutil
 py-cpuinfo
 pydantic>=2.0.0
-torch
+torch>=2.0.0,<3.0.0
 tqdm

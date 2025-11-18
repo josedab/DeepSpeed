@@ -37,6 +37,23 @@ except ImportError:
     print('[WARNING] Unable to import torch, pre-compiling ops will be disabled. ' \
         'Please visit https://pytorch.org/ to see how to properly install torch on your system.')
 
+
+def check_torch_version():
+    """Check if the installed torch version meets DeepSpeed requirements."""
+    if not torch_available:
+        return  # Will be caught by pip install
+    try:
+        from packaging import version
+        if version.parse(torch.__version__.split('+')[0]) < version.parse("2.0.0"):
+            print(f"WARNING: DeepSpeed requires torch>=2.0.0, found {torch.__version__}")
+            print("Some features may not work correctly.")
+            print("Please upgrade: pip install --upgrade torch")
+    except ImportError:
+        pass  # packaging not available yet
+
+
+check_torch_version()
+
 from op_builder import get_default_compute_capabilities, OpBuilder
 from op_builder.all_ops import ALL_OPS, accelerator_name
 from op_builder.builder import installed_cuda_version

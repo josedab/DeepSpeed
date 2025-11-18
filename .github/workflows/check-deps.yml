@@ -1,0 +1,64 @@
+name: Validate Dependencies
+
+on:
+  push:
+    paths:
+      - 'requirements/**'
+      - 'setup.py'
+  pull_request:
+    paths:
+      - 'requirements/**'
+      - 'setup.py'
+
+jobs:
+  check-version-constraints:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check torch version constraint
+        run: |
+          # Verify torch has version constraint in requirements.txt
+          if grep -E "^torch[>=<]" requirements/requirements.txt; then
+            echo "✓ Torch version constraint present"
+          else
+            echo "✗ ERROR: torch must have version constraints (e.g., torch>=2.0.0)"
+            exit 1
+          fi
+
+      - name: Check numpy version constraint
+        run: |
+          # Verify numpy has version constraint
+          if grep -E "^numpy[>=<]" requirements/requirements.txt; then
+            echo "✓ Numpy version constraint present"
+          else
+            echo "✗ ERROR: numpy must have version constraints"
+            exit 1
+          fi
+
+      - name: Validate requirements format
+        run: |
+          # Check for any obvious formatting issues
+          python3 -c "
+          import re
+          with open('requirements/requirements.txt', 'r') as f:
+              for i, line in enumerate(f, 1):
+                  line = line.strip()
+                  if line and not line.startswith('#'):
+                      # Basic validation that package names are valid
+                      if not re.match(r'^[a-zA-Z0-9_-]+', line):
+                          print(f'Line {i}: Invalid package specification: {line}')
+                          exit(1)
+          print('✓ Requirements file format is valid')
+          "
+
+      - name: Summary
+        run: |
+          echo "=== Dependency Validation Summary ==="
+          echo "All version constraints are properly specified."
+          echo ""
+          echo "Current torch constraint:"
+          grep "^torch" requirements/requirements.txt
+          echo ""
+          echo "Current numpy constraint:"
+          grep "^numpy" requirements/requirements.txt

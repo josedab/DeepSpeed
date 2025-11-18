@@ -109,10 +109,23 @@ ninja](https://pytorch.org/docs/stable/cpp_extension.html) to build and
 dynamically link them at runtime.
 
 ## Requirements
-* [PyTorch](https://pytorch.org/) must be installed _before_ installing DeepSpeed.
-* For full feature support we recommend a version of PyTorch that is >= 1.9 and ideally the latest PyTorch stable release.
-* A CUDA or ROCm compiler such as [nvcc](https://docs.nvidia.com/cuda/cuda-compiler-driver-nvcc/#introduction) or [hipcc](https://github.com/ROCm-Developer-Tools/HIPCC) used to compile C++/CUDA/HIP extensions.
-* Specific GPUs we develop and test against are listed below, this doesn't mean your GPU will not work if it doesn't fall into this category it's just DeepSpeed is most well tested on the following:
+
+- **PyTorch:** 2.0.0 or higher (2.3+ recommended for best performance)
+- **Python:** 3.8 or higher (3.9+ recommended)
+- **CUDA:** 11.8 or higher (12.x recommended for best performance)
+
+[PyTorch](https://pytorch.org/) must be installed _before_ installing DeepSpeed. A CUDA or ROCm compiler such as [nvcc](https://docs.nvidia.com/cuda/cuda-compiler-driver-nvcc/#introduction) or [hipcc](https://github.com/ROCm-Developer-Tools/HIPCC) is used to compile C++/CUDA/HIP extensions.
+
+### Version Compatibility Matrix
+
+| DeepSpeed | PyTorch | Python | CUDA |
+|-----------|---------|--------|------|
+| 0.18.x | 2.0-2.4 | 3.9-3.12 | 11.8-12.x |
+| 0.17.x | 1.13-2.3 | 3.8-3.11 | 11.7-12.x |
+
+### GPU Support
+
+Specific GPUs we develop and test against are listed below. This doesn't mean your GPU will not work if it doesn't fall into this category, it's just that DeepSpeed is most well tested on the following:
   * NVIDIA: Pascal, Volta, Ampere, and Hopper architectures
   * AMD: MI100 and MI200
 
