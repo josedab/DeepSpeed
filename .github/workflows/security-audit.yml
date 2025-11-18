@@ -1,0 +1,57 @@
+name: Security Audit
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+  pull_request:
+    branches:
+      '**'
+  merge_group:
+    branches: [master]
+  schedule:
+    - cron: '0 0 * * *'  # Daily at midnight
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    runs-on: ubuntu-22.04
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Install pip-audit
+        run: |
+          pip install pip-audit
+
+      - name: Install DeepSpeed dependencies
+        run: |
+          pip install -e .
+
+      - name: Run pip-audit
+        run: |
+          pip-audit --strict --output audit.json --format json || true
+          pip-audit --strict
+
+      - name: Check for critical vulnerabilities
+        if: always()
+        run: |
+          if [ -f audit.json ]; then
+            python scripts/check_critical_vulns.py audit.json
+          fi
+
+      - name: Upload audit results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-audit-results
+          path: audit.json
+          retention-days: 30

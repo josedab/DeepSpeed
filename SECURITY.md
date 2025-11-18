@@ -42,4 +42,39 @@ Microsoft follows the principle of [Coordinated Vulnerability Disclosure](https:
 
 ---
 
+## Automated Security Scanning
+
+DeepSpeed uses automated security scanning in its CI pipeline to proactively identify and address vulnerabilities:
+
+### Dependency Scanning
+
+- **pip-audit**: All pull requests and the master branch are automatically scanned for known vulnerabilities in Python dependencies
+- **Daily Scans**: The master branch is scanned daily to catch newly disclosed vulnerabilities
+- **Critical/High Blocking**: PRs with critical or high severity vulnerabilities will fail CI checks
+
+### Dependabot
+
+GitHub Dependabot is configured to:
+- Monitor Python dependencies for security updates
+- Automatically create PRs for security patches
+- Monitor GitHub Actions for updates
+
+### Running Security Scans Locally
+
+You can run security scans locally using:
+
+```bash
+pip install pip-audit
+pip-audit --strict
+```
+
+To check for critical vulnerabilities in the JSON output:
+
+```bash
+pip-audit --format json > audit.json
+python scripts/check_critical_vulns.py audit.json
+```
+
+---
+
 Please see [PyTorch's Security Policy](https://github.com/pytorch/pytorch/blob/main/SECURITY.md) for more information and recommendations on how to securely interact with models.
